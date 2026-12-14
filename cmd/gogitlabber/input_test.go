@@ -26,6 +26,7 @@ func TestValidateConfig(t *testing.T) {
 		{"bad backend", func(c *Config) { c.GitBackend = "github" }, "unsupported git_backend"},
 		{"missing host", func(c *Config) { c.GitHost = "" }, "git_host is required"},
 		{"missing token", func(c *Config) { c.GitToken = "" }, "git_token is required"},
+		{"missing destination", func(c *Config) { c.Destination = "" }, "destination is required"},
 		{"archived any", func(c *Config) { c.IncludeArchived = "any" }, ""},
 		{"archived exclusive", func(c *Config) { c.IncludeArchived = "exclusive" }, ""},
 		{"archived bad", func(c *Config) { c.IncludeArchived = "only" }, "invalid include_archived"},
@@ -61,6 +62,7 @@ func TestExpandPath(t *testing.T) {
 	t.Setenv("GGL_TEST", "sub")
 
 	tests := map[string]string{
+		"":                       "",
 		"~":                      home,
 		"~/code":                 filepath.Join(home, "code"),
 		"$HOME/Documents":        filepath.Join(home, "Documents"),
@@ -74,6 +76,18 @@ func TestExpandPath(t *testing.T) {
 		if got := expandPath(in); got != want {
 			t.Errorf("expandPath(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestProcessConfigRejectsEmptyDestination(t *testing.T) {
+	cfg := validConfig()
+	cfg.Destination = ""
+	cfg.processConfig()
+	if cfg.Destination != "" {
+		t.Fatalf("empty destination became %q", cfg.Destination)
+	}
+	if err := cfg.validateConfig(); err == nil || !strings.Contains(err.Error(), "destination is required") {
+		t.Fatalf("got error %v, want destination error", err)
 	}
 }
 

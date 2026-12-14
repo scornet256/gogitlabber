@@ -48,6 +48,9 @@ func defaultConfig() *Config {
 // expand environment variables and ~ in paths
 func expandPath(path string) string {
 	expanded := os.ExpandEnv(path)
+	if expanded == "" {
+		return ""
+	}
 
 	if expanded == "~" || strings.HasPrefix(expanded, "~/") {
 		if homeDir, err := os.UserHomeDir(); err == nil {
@@ -92,6 +95,10 @@ func (conf *Config) validateConfig() error {
 
 	if conf.GitToken == "" {
 		return errors.New("git_token is required")
+	}
+
+	if conf.Destination == "" {
+		return errors.New("destination is required")
 	}
 
 	switch conf.GitProtocol {

@@ -124,6 +124,75 @@ func TestProcessRepositoryRejectsEscapingPath(t *testing.T) {
 	}
 }
 
+func TestRedactToken(t *testing.T) {
+	withConfig(t, &Config{GitToken: "s3cr3t/token"})
+
+	for _, input := range []string{
+		"fatal: Authentication failed for 'https://gitlab-token:s3cr3t/token@git.example.com/org/repo.git/'",
+		"fatal: Authentication failed for 'https://gitlab-token:s3cr3t%2Ftoken@git.example.com/org/repo.git/'",
+	} {
+		got := redactToken(input)
+		if strings.Contains(got, "s3cr3t") || !strings.Contains(got, "***") {
+			t.Errorf("redactToken(%q) = %q", input, got)
+		}
+	}
+
+	if got := redactToken("plain error"); got != "plain error" {
+		t.Errorf("redactToken changed text without token: %q", got)
+	}
+	base := errors.New("plain error")
+	if got := redactError(base); got != base {
+		t.Errorf("redactError replaced error without token: %v", got)
+	}
+	leaky := errors.New("remote " + "s3cr3t/token" + " failed")
+	if got := redactError(leaky); strings.Contains(got.Error(), "s3cr3t") {
+		t.Errorf("redactError leaked token: %v", got)
+	}
+}
+
+func TestSecureGitConfigRestrictsPermissions(t *testing.T) {
+	dir := t.TempDir()
+	gitDir := filepath.Join(dir, ".git")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(gitDir, "config")
+	if err := os.WriteFile(configPath, []byte("[core]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(configPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	secureGitConfig(dir)
+
+	info, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("config mode = %o, want 600", got)
+	}
+}
+
+func TestCheckoutRepositoriesStopsWhenCanceled(t *testing.T) {
+	withConfig(t, &Config{Destination: t.TempDir(), Concurrency: 32})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	repos := make([]Repository, 32)
+	for i := range repos {
+		repos[i] = Repository{PathWithNamespace: "../escape"}
+	}
+
+	stats := &GitStats{}
+	CheckoutRepositories(ctx, repos, stats)
+	if got := stats.errorCount(); got != 0 {
+		t.Fatalf("processed %d repositories after cancellation", got)
+	}
+}
+
 func TestGitStatsRecord(t *testing.T) {
 	stats := &GitStats{}
 	stats.record("a", outcomeCloned, nil)

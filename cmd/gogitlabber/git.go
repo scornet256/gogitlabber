@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,6 +70,12 @@ func CheckoutRepositories(ctx context.Context, repositories []Repository, stats 
 loop:
 	for _, repo := range repositories {
 		select {
+		case <-ctx.Done():
+			break loop
+		default:
+		}
+
+		select {
 		case semaphore <- struct{}{}:
 		case <-ctx.Done():
 			break loop
@@ -78,6 +85,7 @@ loop:
 			defer func() { <-semaphore }()
 
 			result, err := processRepository(ctx, repo)
+			err = redactError(err)
 			stats.record(repo.PathWithNamespace, result, err)
 			logResult(repo.PathWithNamespace, result, err)
 
@@ -109,8 +117,40 @@ func processRepository(ctx context.Context, repo Repository) (outcome, error) {
 	case err != nil:
 		return outcomeError, fmt.Errorf("opening repository: %w", err)
 	}
+	defer func() { _ = gitRepo.Close() }()
 
 	return pullRepository(ctx, gitRepo, repoName, repoDestination)
+}
+
+// replace the configured token with *** in text that may end up in logs or errors
+func redactToken(text string) string {
+	if globalConfig == nil || globalConfig.GitToken == "" {
+		return text
+	}
+	token := globalConfig.GitToken
+	secrets := []string{token}
+	if encoded := strings.TrimPrefix(url.UserPassword("u", token).String(), "u:"); encoded != token {
+		secrets = append(secrets, encoded)
+	}
+	for _, secret := range secrets {
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, "***")
+		}
+	}
+	return text
+}
+
+// redact the token from an error message before logging or summarizing it
+func redactError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	redacted := redactToken(msg)
+	if redacted == msg {
+		return err
+	}
+	return errors.New(redacted)
 }
 
 // craft the remote url: ssh without credentials, or https with the token embedded (so plain git works too)
@@ -185,10 +225,12 @@ func cloneRepository(ctx context.Context, repoName, repoDestination string) (out
 	if err != nil {
 		return outcomeError, fmt.Errorf("cloning repository: %w", err)
 	}
+	defer func() { _ = gitRepo.Close() }()
 
 	if err := setGitUserConfig(gitRepo); err != nil {
 		logger.Print("WARNING: failed to set git user config for "+repoName, err)
 	}
+	secureGitConfig(repoDestination)
 
 	return outcomeCloned, nil
 }
@@ -201,6 +243,8 @@ func pullRepository(ctx context.Context, gitRepo *git.Repository, repoName, repo
 	if err := setRemoteURL(gitRepo, buildGitURL(repoName)); err != nil {
 		logger.Print("WARNING: failed to update remote URL for "+repoName, err)
 	}
+	// the remote url holds the token on https, so keep the local config private
+	secureGitConfig(repoDestination)
 
 	worktree, err := gitRepo.Worktree()
 	if err != nil {
@@ -264,6 +308,18 @@ func setGitUserConfig(gitRepo *git.Repository) error {
 	}
 
 	return gitRepo.SetConfig(cfg)
+}
+
+// restrict the per-repository config to the owner; on https it contains the token
+func secureGitConfig(repoDestination string) {
+	gitDir := filepath.Join(repoDestination, ".git")
+	info, err := os.Stat(gitDir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	if err := os.Chmod(filepath.Join(gitDir, "config"), 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+		logger.Print("WARNING: failed to restrict permissions on git config for "+repoDestination, err)
+	}
 }
 
 // update the origin remote url; other remotes are left alone

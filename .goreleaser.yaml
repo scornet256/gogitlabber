@@ -4,6 +4,8 @@ version: 2
 # release information
 release:
   name_template: "GoGitlabber - {{ .Version }}"
+  # upgrade notes, from the message of the tag
+  header: "{{ .TagBody }}"
 
 # before
 before:

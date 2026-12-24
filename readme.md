@@ -71,6 +71,8 @@ that exist only locally stay as they are.
 Repositories with local changes are skipped and listed in the summary. Only the `origin` remote is updated with the
 current URL, so switching `git_protocol` moves existing clones on the next run.
 
+The exit code is 1 when a repository failed; skipped repositories do not count as failures.
+
 ## SSH
 
 With `git_protocol: "ssh"` the remote URL is `ssh://<git_ssh_user>@<git_host>:<git_ssh_port>/<repo>.git`. Clone and

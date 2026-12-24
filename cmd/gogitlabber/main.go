@@ -60,6 +60,9 @@ func main() {
 	if ctx.Err() != nil {
 		fatal("interrupted", nil)
 	}
+	if err := stats.err(); err != nil {
+		fatal(err.Error(), nil)
+	}
 }
 
 // fetch repositories from the configured backend

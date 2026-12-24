@@ -209,6 +209,20 @@ func TestGitStatsRecord(t *testing.T) {
 	}
 }
 
+func TestGitStatsErr(t *testing.T) {
+	stats := &GitStats{}
+	stats.record("a", outcomePulled, nil)
+	stats.record("b", outcomeUnstaged, nil)
+	if err := stats.err(); err != nil {
+		t.Errorf("skipped repositories must not fail the run: %v", err)
+	}
+
+	stats.record("c", outcomeError, errors.New("boom"))
+	if stats.err() == nil {
+		t.Error("expected an error when a repository failed")
+	}
+}
+
 func TestBuildGitURL(t *testing.T) {
 	tests := []struct {
 		name string

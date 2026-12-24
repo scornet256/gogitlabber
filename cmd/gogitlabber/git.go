@@ -63,6 +63,14 @@ func (stats *GitStats) errorCount() int {
 	return len(stats.unstaged) + len(stats.uncommitted) + len(stats.failed)
 }
 
+// error for the exit code; repositories skipped for local changes are not failures
+func (stats *GitStats) err() error {
+	if len(stats.failed) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d repositories failed", len(stats.failed))
+}
+
 // concurrent git operations
 func CheckoutRepositories(ctx context.Context, repositories []Repository, stats *GitStats) {
 	var wg sync.WaitGroup

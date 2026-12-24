@@ -68,7 +68,8 @@ Without `-config`, `~/.config/gogitlabber.yaml` is used.
 Only the branch that is checked out is pulled, from its upstream or the branch of the same name on `origin`. Branches
 that exist only locally stay as they are.
 
-Repositories with local changes are skipped and listed in the summary. Only the `origin` remote is updated with the
+Repositories with local changes are skipped and listed in the summary. Files matched by your global gitignore do not
+count as changes. Only the `origin` remote is updated with the
 current URL, so switching `git_protocol` moves existing clones on the next run.
 
 The exit code is 1 when a repository failed; skipped repositories do not count as failures.

@@ -73,6 +73,8 @@ func (stats *GitStats) err() error {
 
 // concurrent git operations
 func CheckoutRepositories(ctx context.Context, repositories []Repository, stats *GitStats) {
+	globalExcludes = loadGlobalExcludes(ctx)
+
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, globalConfig.Concurrency)
 
@@ -293,6 +295,7 @@ func pullRepository(ctx context.Context, gitRepo *git.Repository, repoName, repo
 	}
 
 	// do not touch repositories with local changes
+	worktree.Excludes = globalExcludes
 	status, err := worktree.Status()
 	if err != nil {
 		return outcomeError, fmt.Errorf("checking status: %w", err)

@@ -280,28 +280,79 @@ func headOf(t *testing.T, dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func TestPullWithGit(t *testing.T) {
-	remote, clone := gitFixture(t)
-
-	if err := pullWithGit(context.Background(), clone); err != nil {
+func gitRun(t *testing.T, args ...string) {
+	t.Helper()
+	if err := runGit(context.Background(), args...); err != nil {
 		t.Fatal(err)
-	}
-	if got, want := headOf(t, clone), headOf(t, remote); got != want {
-		t.Errorf("head = %s, want %s", got, want)
 	}
 }
 
-func TestPullWithGitWithoutUpstream(t *testing.T) {
-	remote, clone := gitFixture(t)
-	if err := runGit(context.Background(), "-C", clone, "branch", "--unset-upstream"); err != nil {
+// pull the clone with both implementations' entry points
+func pullClone(t *testing.T, ssh bool, clone string) error {
+	t.Helper()
+	repo, err := git.PlainOpen(clone)
+	if err != nil {
 		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	ref, err := pullRef(repo)
+	if err != nil || ref == "" {
+		return err
+	}
+	if ssh {
+		return pullWithGit(context.Background(), clone, ref)
+	}
+	worktree, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pullWithGoGit(context.Background(), worktree, ref)
+}
+
+func TestPull(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, clone string)
+		moves bool
+	}{
+		{"tracked branch", func(*testing.T, string) {}, true},
+		{"same name without upstream", func(t *testing.T, clone string) {
+			gitRun(t, "-C", clone, "branch", "--unset-upstream")
+		}, true},
+		{"local branch stays put", func(t *testing.T, clone string) {
+			gitRun(t, "-C", clone, "checkout", "--quiet", "-b", "feature")
+		}, false},
+		{"local branch with commits is no error", func(t *testing.T, clone string) {
+			gitRun(t, "-C", clone, "checkout", "--quiet", "-b", "feature")
+			gitRun(t, "-C", clone, "commit", "--quiet", "--allow-empty", "-m", "mine")
+		}, false},
+		{"other name follows its upstream", func(t *testing.T, clone string) {
+			gitRun(t, "-C", clone, "checkout", "--quiet", "-b", "local", "--track", "origin/main")
+		}, true},
+		{"detached head", func(t *testing.T, clone string) {
+			gitRun(t, "-C", clone, "checkout", "--quiet", "--detach")
+		}, false},
 	}
 
-	if err := pullWithGit(context.Background(), clone); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := headOf(t, clone), headOf(t, remote); got != want {
-		t.Errorf("head = %s, want %s", got, want)
+	for _, tt := range tests {
+		for name, ssh := range map[string]bool{"git": true, "go-git": false} {
+			t.Run(tt.name+"/"+name, func(t *testing.T) {
+				remote, clone := gitFixture(t)
+				tt.setup(t, clone)
+				want := headOf(t, clone)
+				if tt.moves {
+					want = headOf(t, remote)
+				}
+
+				if err := pullClone(t, ssh, clone); err != nil {
+					t.Fatal(err)
+				}
+				if got := headOf(t, clone); got != want {
+					t.Errorf("head = %s, want %s", got, want)
+				}
+			})
+		}
 	}
 }
 

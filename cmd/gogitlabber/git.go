@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/scornet256/go-logger"
 )
 
@@ -171,7 +172,7 @@ func useSSH() bool {
 // run the git cli without prompts; stderr ends up in the error
 func runGit(ctx context.Context, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 
 	// fail instead of asking for a passphrase or host key behind the progress bar
 	if os.Getenv("GIT_SSH_COMMAND") == "" {
@@ -190,15 +191,47 @@ func runGit(ctx context.Context, args ...string) error {
 	return nil
 }
 
-// fast-forward pull with the git cli (--ff-only like go-git, and it overrides a global pull.rebase)
-func pullWithGit(ctx context.Context, repoDestination string) error {
-	args := []string{"-C", repoDestination, "pull", "--quiet", "--ff-only", remoteName}
-
-	// without an upstream, pull the remote HEAD like go-git does
-	if runGit(ctx, "-C", repoDestination, "rev-parse", "--verify", "--quiet", "@{upstream}") != nil {
-		args = append(args, "HEAD")
+// remote ref the checked-out branch follows: its upstream on origin, else the branch of the same name.
+// Empty for a detached HEAD or an upstream on another remote, which there is nothing to pull for.
+func pullRef(gitRepo *git.Repository) (plumbing.ReferenceName, error) {
+	head, err := gitRepo.Reference(plumbing.HEAD, false)
+	if err != nil {
+		return "", fmt.Errorf("reading HEAD: %w", err)
 	}
-	return runGit(ctx, args...)
+	if head.Type() != plumbing.SymbolicReference {
+		return "", nil
+	}
+
+	cfg, err := gitRepo.Config()
+	if err != nil {
+		return "", fmt.Errorf("getting config: %w", err)
+	}
+	branch, ok := cfg.Branches[head.Target().Short()]
+	if !ok || branch.Merge == "" {
+		return head.Target(), nil
+	}
+	if branch.Remote != remoteName {
+		return "", nil
+	}
+	return branch.Merge, nil
+}
+
+// fast-forward pull with go-git; a branch that is not on the remote is left alone
+func pullWithGoGit(ctx context.Context, worktree *git.Worktree, ref plumbing.ReferenceName) error {
+	err := worktree.PullContext(ctx, &git.PullOptions{RemoteName: remoteName, ReferenceName: ref})
+	if errors.Is(err, git.NoErrAlreadyUpToDate) || errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return nil
+	}
+	return err
+}
+
+// fast-forward pull with the git cli (--ff-only like go-git, and it overrides a global pull.rebase)
+func pullWithGit(ctx context.Context, repoDestination string, ref plumbing.ReferenceName) error {
+	err := runGit(ctx, "-C", repoDestination, "pull", "--quiet", "--ff-only", remoteName, ref.String())
+	if err != nil && strings.Contains(err.Error(), "couldn't find remote ref") {
+		return nil
+	}
+	return err
 }
 
 // clone new repository
@@ -260,15 +293,19 @@ func pullRepository(ctx context.Context, gitRepo *git.Repository, repoName, repo
 		return classifyStatus(status), nil
 	}
 
-	if useSSH() {
-		err = pullWithGit(ctx, repoDestination)
-	} else {
-		err = worktree.PullContext(ctx, &git.PullOptions{RemoteName: remoteName})
+	ref, err := pullRef(gitRepo)
+	if err != nil {
+		return outcomeError, err
 	}
 	switch {
-	case errors.Is(err, git.NoErrAlreadyUpToDate):
-		logger.Print("Repository already up to date: "+repoName, nil)
-	case err != nil:
+	case ref == "":
+		logger.Print("No branch on "+remoteName+" to pull for: "+repoName, nil)
+	case useSSH():
+		err = pullWithGit(ctx, repoDestination, ref)
+	default:
+		err = pullWithGoGit(ctx, worktree, ref)
+	}
+	if err != nil {
 		return outcomeError, fmt.Errorf("pulling repository: %w", err)
 	}
 

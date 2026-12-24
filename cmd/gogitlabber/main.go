@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/scornet256/go-logger"
+	"git.simoncor.net/golang/logger"
 )
 
 // version is set at build time by goreleaser (-X main.version=...)

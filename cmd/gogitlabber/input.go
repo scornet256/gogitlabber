@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/scornet256/go-logger"
+	"git.simoncor.net/golang/logger"
 	"gopkg.in/yaml.v3"
 )
 

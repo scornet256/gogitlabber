@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/scornet256/go-logger"
+	"git.simoncor.net/golang/logger"
 )
 
 const apiTimeout = 30 * time.Second

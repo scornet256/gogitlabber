@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"git.simoncor.net/golang/logger"
 	"github.com/go-git/go-git/v6/plumbing/format/gitignore"
-	"github.com/scornet256/go-logger"
 )
 
 // patterns of the user's global gitignore; go-git only reads the ignore files of the repository

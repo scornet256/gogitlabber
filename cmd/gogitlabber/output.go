@@ -3,9 +3,9 @@ package main
 import (
 	"fmt"
 
+	"git.simoncor.net/golang/logger"
 	"github.com/k0kubun/go-ansi"
 	"github.com/schollz/progressbar/v3"
-	"github.com/scornet256/go-logger"
 )
 
 var bar *progressbar.ProgressBar

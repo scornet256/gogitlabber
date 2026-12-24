@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/scornet256/go-logger"
+	"git.simoncor.net/golang/logger"
 )
 
 // minimum access level: 10=Guest, 20=Reporter, 30=Developer, 40=Maintainer, 50=Owner

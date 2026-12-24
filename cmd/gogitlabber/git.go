@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
+	"git.simoncor.net/golang/logger"
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
-	"github.com/scornet256/go-logger"
 )
 
 const remoteName = "origin"

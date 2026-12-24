@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/scornet256/go-logger"
+	"git.simoncor.net/golang/logger"
 )
 
 // gitea api client
